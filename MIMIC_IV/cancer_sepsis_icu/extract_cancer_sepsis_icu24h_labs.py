@@ -8,7 +8,7 @@ from config.constants import MIMIC_DIR
 M=Path(MIMIC_DIR)
 
 COHORT=ROOT/"MIMIC_IV/saved_data/cohorts/mimic_cohort_cancer_sepsis_icu24h.csv.gz"
-OUT=ROOT/"MIMIC_IV/saved_data/processed_admission_features_for_ts/mimic_cohort_cancer_sepsis_icu24h/mimic_cohort_cancer_sepsis_icu24h_admissions_labs_1_days_to_ts.csv.gz"
+OUT=ROOT/"MIMIC_IV/saved_data/features/mimic_cohort_cancer_sepsis_icu24h_admissions_labs_1_days.csv.gz"
 
 cohort=pd.read_csv(
     COHORT,
@@ -100,3 +100,9 @@ print("Samples with labs:",df.hadm_id.nunique())
 print("Patients with labs:",df.subject_id.nunique())
 print("Unique labs:",df.itemid.nunique())
 print("Minute range:",df.minute.min(),df.minute.max())
+
+assert df.minute.min() >= 0
+assert df.minute.max() < 1440
+assert set(df.hadm_id).issubset(set(cohort.hadm_id))
+
+print("ICU 24h extraction checks passed.")

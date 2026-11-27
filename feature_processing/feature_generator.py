@@ -134,8 +134,13 @@ class Generator():
         print((f"Days before Discharge: {self.include_time} d"))
         for labs in tqdm(pd.read_csv(f"{self.saved_data_path}/features/{self.input_features}.csv.gz", compression='gzip', header=0, index_col=None,chunksize=loading_chunksize)):
             labs=labs[labs['hadm_id'].isin(self.admissions['hadm_id'])]
-            
-            if "mimic" in self.cohort.lower():
+
+            if "minute" in labs.columns:
+                labs = labs[~labs["itemid"].isin([50934, 50947, 51678])].copy()
+                labs["minute"] = pd.to_numeric(labs["minute"], errors="coerce")
+                labs = labs[labs["minute"].notna()].copy()
+                labs["int"] = (labs["minute"] // (60 * self.agg_interval)).astype(int)
+            elif "mimic" in self.cohort.lower():
                 labs["dischtime"] = pd.to_datetime(labs["dischtime"], errors='coerce')   
                 labs["date"] = pd.to_datetime(labs["date"], errors='coerce')   
                 labs["start_time"] = (labs["dischtime"] - pd.DateOffset(days=self.include_time)).apply(lambda x: x.replace(hour=0, minute=0, second=0))
@@ -143,7 +148,7 @@ class Generator():
                 labs['int'] = (labs['minute'] // (60 * self.agg_interval)).astype(int)
                 
                 
-            if "uker" in self.cohort.lower():
+            elif "uker" in self.cohort.lower():
                 labs["start_time"] = labs["dischtime"] - self.include_time
                 labs["int"] = ((labs["date"] - labs["start_time"])).astype(int)
 

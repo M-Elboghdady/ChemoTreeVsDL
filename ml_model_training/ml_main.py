@@ -184,7 +184,7 @@ def main():
     parser.add_argument('--feat_type', type=str, 
                        choices=["standard","V", "M", "D", "VMD", "VM", "VD", "MD"], 
                        default="standard")
-    parser.add_argument('--agg_interval', type=int, choices=[3, 6, 12, 24], default=24,
+    parser.add_argument('--agg_interval', type=int, choices=[1, 3, 4, 6, 12, 24], default=24,
                     help='Aggregation interval in hours (e.g., 3, 6, 12, 24)') 
     parser.add_argument('--num_folds', type=int, default=5, help='Number of cross-validation folds')
     parser.add_argument('--prefix', type=str, default='', 

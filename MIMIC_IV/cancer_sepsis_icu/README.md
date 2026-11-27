@@ -11,4 +11,8 @@ This performs:
 3. Extract first-24-hour longitudinal laboratory events
 4. Create the 5 subject-level CV folds
 
-No additional preprocessing step is required before EHRMamba-Lab training.
+The pipeline generates the cohort, laboratory-feature, and fold files required by the common
+training framework.
+
+No additional manual preprocessing is required before running the ML or time-series models.
+Model-specific preprocessing is handled automatically by the existing training pipeline.

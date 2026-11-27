@@ -61,23 +61,29 @@ class ExtractorTrain(Extractor):
         super().__init__(args)
         
     def extract_mimic_labs(self):
-        if self.cohort=="mimic_cohort_cancer_sepsis_icu24h":
-            return self.extract_mimic_icu24h_labs()
 
         admission_labs = pd.read_csv(
             self.features_path,
             compression="gzip",
             header=0,
-            index_col=None,
-            parse_dates=["dischtime", "date"]
+            index_col=None
         )
-        admission_labs = admission_labs[~admission_labs["itemid"].isin(self.itemids_to_remove)]
         
-        admission_labs["starttime"] = (admission_labs["dischtime"] - pd.DateOffset(days=self.days_before_discharge)).apply(
-            lambda x: x.replace(hour=0, minute=0, second=0)
-        )
+        admission_labs = admission_labs[~admission_labs["itemid"].isin(self.itemids_to_remove)].copy()
+        # Task-specific extractor already defined relative time
+        # e.g. ICU: minute = charttime - ICU intime.
+        if "minute" in admission_labs.columns:
+            admission_labs["minute"] = pd.to_numeric(admission_labs["minute"], errors="coerce")
+            admission_labs = admission_labs[admission_labs["minute"].notna()].copy()
+        # Original NF/aplasia MIMIC logic.
+        else:
+            admission_labs["dischtime"] = pd.to_datetime(admission_labs["dischtime"], errors="coerce")
+            admission_labs["date"] = pd.to_datetime(admission_labs["date"], errors="coerce")
+            admission_labs["starttime"] = (admission_labs["dischtime"] - pd.DateOffset(days=self.days_before_discharge)).apply(
+                 lambda x: x.replace(hour=0, minute=0, second=0)
+            )
 
-        admission_labs["minute"] = (admission_labs["date"] - admission_labs["starttime"]).dt.total_seconds() / 60
+            admission_labs["minute"] = (admission_labs["date"] - admission_labs["starttime"]).dt.total_seconds() / 60
         admission_labs["hour"] = admission_labs["minute"] / 60
         admission_labs["day"] = admission_labs["hour"] / 24
         admission_labs[["minute", "hour", "day"]] = admission_labs[["minute", "hour", "day"]].astype("int")
@@ -87,6 +93,7 @@ class ExtractorTrain(Extractor):
             self.data_path, index=False, compression="gzip"
         )
         self.args.logger.write(f"Labs processed and saved to {self.data_path}")
+
     def extract_mimic_icu24h_labs(self):
         c=pd.read_csv(self.cohort_path,compression="gzip",
             usecols=["subject_id","hadm_id","source_hadm_id","intime"],
@@ -153,6 +160,8 @@ class ExtractorPretrain(Extractor):
     def __init__(self, args):
         self.mimic_path, self.uker_path = Path(MIMIC_DIR), Path(UKER_DIR)
         super().__init__(args)
+        if self.dataset == "MIMIC_IV" and self.cohort in {"mimic_all", "mimic_icu_all"}:
+            self.prepare_pretrain_split()
 
     def get_uker_all_cohort(self):
         query = f""" 
@@ -186,7 +195,34 @@ class ExtractorPretrain(Extractor):
         demo = demo.merge(adms, on="subject_id", how="inner")
         demo.to_csv(self.cohort_path, compression="gzip", index=False)
         self.args.logger.write("Demographic data preprocessed.")
-    
+
+    def get_mimic_icu_all_cohort(self):
+        icu = pd.read_csv(
+            self.mimic_path / "icu" / "icustays.csv.gz",
+            compression="gzip",
+            usecols=["subject_id","hadm_id","stay_id","intime","outtime"],
+            dtype={"subject_id":"int64","hadm_id":"int64","stay_id":"int64"},
+            parse_dates=["intime","outtime"]
+        ).dropna(subset=["intime","outtime"]).drop_duplicates()
+
+        demo = pd.read_csv(
+            self.mimic_path / "hosp" / "patients.csv.gz",
+            compression="gzip",
+            usecols=["subject_id","gender","anchor_age"],
+            dtype={"subject_id":"int64"}
+        ).rename(columns={"anchor_age":"age"})
+
+        icu = icu.merge(demo, on="subject_id", how="left", validate="many_to_one")
+        icu = icu.rename(columns={"hadm_id":"hospital_hadm_id", "stay_id":"hadm_id"})
+        icu = icu[["subject_id","hadm_id","hospital_hadm_id","intime","outtime","gender","age"]]
+
+        assert not icu["hadm_id"].duplicated().any()
+
+        icu.to_csv(self.cohort_path, compression="gzip", index=False)
+        self.args.logger.write(
+            f"ICU-all cohort saved: {len(icu)} stays, {icu.subject_id.nunique()} subjects."
+        )
+
     def extract_uker_labs(self):
         # if not cohort is specified, set cohort to whole MIMIC
         if self.cohort == "uker_all" and not self.cohort_path.exists():
@@ -258,12 +294,20 @@ class ExtractorPretrain(Extractor):
     
         self._get_ids_dict(pt_ids, tsize)
         self.args.logger.write("CV splits set.")
-        
     def extract_mimic_labs(self):
+        if self.cohort == "mimic_all":
+            return self.extract_mimic_all_labs()
+
+        if self.cohort == "mimic_icu_all":
+            return self.extract_mimic_icu_labs()
+
+        raise ValueError(f"Unsupported MIMIC pretraining cohort: {self.cohort}")
+
+    def extract_mimic_all_labs(self):
         
         # if not cohort is specified, set cohort to whole MIMIC
         if self.cohort == "mimic_all" and not self.cohort_path.exists():
-            self.args.logger.write("Extracting uker cohort data.")
+            self.args.logger.write("Extracting MIMIC-all cohort data.")
             self.get_mimic_all_cohort()
                 
         adms = pd.read_csv(
@@ -278,7 +322,6 @@ class ExtractorPretrain(Extractor):
         
         # 159 chunks
         first = True
-        pt_ids = []
 
         for chunk in tqdm(pd.read_csv(
                 self.mimic_path / "hosp/labevents.csv.gz", compression='gzip', 
@@ -298,7 +341,6 @@ class ExtractorPretrain(Extractor):
             sub_labs["minute"] = (sub_labs["charttime"] - sub_labs["starttime"]).dt.total_seconds() / 60
             sub_labs = sub_labs.rename(columns={"valuenum":"value"})
             
-            pt_ids.append(sub_labs[["subject_id","hadm_id"]].drop_duplicates())
             
             sub_labs[["subject_id", "hadm_id", "itemid", "value", "minute"]].to_csv(
                 self.data_path,
@@ -308,67 +350,151 @@ class ExtractorPretrain(Extractor):
                 compression="gzip"
             )
             first = False
-        self.args.logger.write("Lab data loaded and preprocessed.")
-        
-        # get ids with labs
-        pt_ids = pd.concat(pt_ids, ignore_index=True).drop_duplicates()
+        self.args.logger.write("MIMIC-all lab data extracted.")
 
-        # get cohort ids
-        cohort_subj_ids = np.concatenate([
-            pd.read_csv(self.saved_data_path / 'cohorts' / 'mimic_cohort_NF_30_days.csv.gz', compression='gzip')["subject_id"].values,
-            pd.read_csv(self.saved_data_path / 'cohorts' / 'mimic_cohort_aplasia_45_days.csv.gz', compression='gzip')["subject_id"].values,
-            pd.read_csv(self.saved_data_path / 'cohorts' / 'mimic_cohort_cancer_sepsis_icu24h.csv.gz', compression='gzip')["subject_id"].values
-        ])
-        cohort_subj_ids = np.unique(cohort_subj_ids)
-        # remove ids in training cohorts
-        pt_ids = pt_ids[~pt_ids["subject_id"].isin(cohort_subj_ids)].reset_index(drop=True)
-        pt_ids.to_csv(self.CV_folds_dir / "pt_ids.csv")
-        
-        # apply split
+    def extract_mimic_icu_labs(self):
+        if not self.cohort_path.exists():
+            self.get_mimic_icu_all_cohort()
+
+        stays = pd.read_csv(
+            self.cohort_path,
+            compression="gzip",
+            usecols=["subject_id","hadm_id","hospital_hadm_id","intime","outtime"],
+            dtype={"subject_id":"int64","hadm_id":"int64","hospital_hadm_id":"int64"},
+            parse_dates=["intime","outtime"]
+        ).rename(columns={"hadm_id":"stay_id","hospital_hadm_id":"hadm_id"})
+
+        first = True
+
+        for chunk in tqdm(pd.read_csv(
+            self.mimic_path / "hosp" / "labevents.csv.gz",
+            compression="gzip",
+            usecols=["subject_id","hadm_id","itemid","valuenum","charttime"],
+            dtype={"subject_id":"int64","itemid":"int64","valuenum":"float64"},
+            parse_dates=["charttime"],
+            chunksize=1_000_000
+        )):
+            chunk = chunk.dropna(subset=["hadm_id","valuenum","charttime"]).copy()
+            chunk["hadm_id"] = chunk["hadm_id"].astype("int64")
+            chunk = chunk[~chunk["itemid"].isin(self.itemids_to_remove)]
+
+            sub = chunk.merge(stays, on=["subject_id","hadm_id"], how="inner")
+            sub = sub[(sub["charttime"] >= sub["intime"]) & (sub["charttime"] < sub["outtime"])].copy()
+
+            if sub.empty:
+                continue
+
+            sub["minute"] = ((sub["charttime"] - sub["intime"]).dt.total_seconds() / 60).astype("int64")
+            sub = sub.rename(columns={"valuenum":"value"})
+            sub["hadm_id"] = sub["stay_id"].astype("int64")
+
+            sub = sub.drop_duplicates(subset=["subject_id","hadm_id","itemid","charttime","value"])
+
+            sub[["subject_id","hadm_id","itemid","value","minute"]].to_csv(
+                self.data_path,
+                mode="a",
+                header=first,
+                index=False,
+                compression="gzip"
+            )
+            first = False
+
+        if first:
+            raise RuntimeError("No ICU lab trajectories extracted.")
+
+        self.args.logger.write("ICU-all lab data extracted.")
+
+    def get_ids_with_labs(self):
+        parts = []
+
+        for chunk in pd.read_csv(
+            self.data_path,
+            usecols=["subject_id","hadm_id"],
+            chunksize=1_000_000
+        ):
+            parts.append(chunk[["subject_id","hadm_id"]].drop_duplicates())
+
+        if not parts:
+            raise RuntimeError(f"No IDs found in {self.data_path}")
+
+        return pd.concat(parts, ignore_index=True).drop_duplicates().reset_index(drop=True)
+
+    def get_excluded_subjects(self):
+        exclusion_map = {
+            "mimic_all": [
+                "mimic_cohort_NF_30_days",
+                "mimic_cohort_aplasia_45_days"
+            ],
+            "mimic_icu_all": [
+                "mimic_cohort_cancer_sepsis_icu24h"
+            ]
+        }
+
+        subjects = []
+
+        for cohort in exclusion_map[self.cohort]:
+            df = pd.read_csv(
+                self.saved_data_path / "cohorts" / f"{cohort}.csv.gz",
+                compression="gzip",
+                usecols=["subject_id"]
+            )
+            subjects.append(df["subject_id"].astype("int64").values)
+
+        return np.unique(np.concatenate(subjects))
+
+    def prepare_pretrain_split(self):
+        pt_ids_path = self.CV_folds_dir / "pt_ids.csv"
+        dict_path = self.CV_folds_dir / "pt_dict_ids.pkl"
+        fold_path = self.CV_folds_dir / "fold_0.pkl"
+
+        if pt_ids_path.exists() and dict_path.exists() and fold_path.exists():
+            self.args.logger.write(f"Pretraining split already exists for {self.cohort}.")
+            return
+
+        pt_ids = self.get_ids_with_labs()
+        excluded = self.get_excluded_subjects()
+
+        pt_ids = pt_ids[~pt_ids["subject_id"].isin(excluded)].reset_index(drop=True)
+
+        assert len(np.intersect1d(pt_ids["subject_id"].unique(), excluded)) == 0
+
+        pt_ids.to_csv(pt_ids_path, index=False)
         self._get_ids_dict(pt_ids, 0.80)
-        self.args.logger.write("CV splits set.")       
+
+        self.args.logger.write(
+            f"{self.cohort}: {len(pt_ids)} samples, "
+            f"{pt_ids.subject_id.nunique()} subjects after exclusion."
+        )
 
     def _read_SQL(self, data_path, query):
         with sqlite3.connect(data_path) as conn:
             df = pd.read_sql(query, conn)
         return df
-        
+
     def _get_ids_dict(self, pt_ids, tsize):
-        
         groups = pt_ids["subject_id"].values
-        admids = pt_ids["hadm_id"].values
+        sample_ids = pt_ids["hadm_id"].values
 
         gss = GroupShuffleSplit(n_splits=1, train_size=tsize, test_size=1-tsize, random_state=42)
-
         train_idx, val_idx = next(gss.split(pt_ids, groups=groups))
         test_idx = np.array([], dtype=int)
 
-        train_ids = admids[train_idx]
-        val_ids = admids[val_idx]
-        test_ids = np.array([], dtype=int)
-        
-        print(f"train size = {len(train_ids)}")
-        print(f"val size   = {len(val_ids)}")
-        print(f"test size  = {len(test_ids)}")
-
-        pt_dict_ids = {
-            "train": train_ids,
-            "val": val_ids,
-            "test": test_ids
-        }
-
         with open(self.CV_folds_dir / "pt_dict_ids.pkl", "wb") as f:
-            pickle.dump(pt_dict_ids, f)
-            
-        train_hadms = pt_ids.iloc[train_idx].values
-        val_hadms = pt_ids.iloc[val_idx].values
-        test_hadms = pt_ids.iloc[test_idx].values
-        
-        # single split for pretraining
-        with open(self.CV_folds_dir / "fold_0.pkl", "wb") as f:   
-            pickle.dump([train_hadms, val_hadms, test_hadms], f)
+            pickle.dump({
+                "train": sample_ids[train_idx],
+                "val": sample_ids[val_idx],
+                "test": np.array([], dtype=sample_ids.dtype)
+            }, f)
 
+        with open(self.CV_folds_dir / "fold_0.pkl", "wb") as f:
+            pickle.dump([
+                pt_ids.iloc[train_idx].values,
+                pt_ids.iloc[val_idx].values,
+                pt_ids.iloc[test_idx].values
+            ], f)
 
+        assert set(pt_ids.iloc[train_idx]["subject_id"]).isdisjoint(set(pt_ids.iloc[val_idx]["subject_id"]))
 
-
-
+        print(f"train size = {len(train_idx)}")
+        print(f"val size   = {len(val_idx)}")
+        print("test size  = 0")
