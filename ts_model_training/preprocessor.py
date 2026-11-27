@@ -291,8 +291,8 @@ class PreprocessorC_unsup(PreprocessorC): # unsupervised
 
         # unique sorted timestamps except the last one for each patient
         self.timestamps = [np.array(sorted(list(set(x)))[:-1]) for x in self.times]
-        # only keep timepoints that occur 12h or later
-        self.timestamps = [x[x>=720] for x in self.timestamps]
+        min_history = getattr(self.args, "min_history", 720)
+        self.timestamps = [x[x >= self.args.min_history] for x in self.timestamps]
         self.input_dict = {"values" : self.values, "times" : self.times, "varis": self.varis, "timestamps": self.timestamps}
         self.args.logger.write('Input prepared.')
 

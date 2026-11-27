@@ -10,6 +10,7 @@ from ts_model_training.ts_models.ts_mamba import MAMBA_TS
 from ts_model_training.ts_models.ts_mamba_fusion import MAMBA_FUSION_TS
 from ts_model_training.ts_models.ts_ehrmamba_lab import EHRMAMBA_LAB_TS
 from ts_model_training.ts_models.ts_ehrmamba import EHRMAMBA_PAPER_TS
+from ts_model_training.ts_models.ts_triplet_mamba import TRIPLET_MAMBA_TS
 from ts_model_training.batcher import Batcher, BatcherA, BatcherB, BatcherC_sup, BatcherC_unsup, BatcherEHRMamba, BatcherEHRMambaPretrain, BatcherEHRMambaStratsPretrain, BatcherEHRMambaPaper, BatcherEHRMambaPaperPretrain
 
 MODEL_CLASSES = {
@@ -25,6 +26,7 @@ MODEL_CLASSES = {
     "mamba_fusion": MAMBA_FUSION_TS,
     'ehrmamba_lab': EHRMAMBA_LAB_TS,
     'ehrmamba_paper': EHRMAMBA_PAPER_TS,
+    'triplet_mamba': TRIPLET_MAMBA_TS,
 }
 
 def build_model(args):
@@ -55,9 +57,9 @@ def build_batcher(args, input_dict):
         batcher = BatcherEHRMambaPaper(args, input_dict)
     elif model_type in ['grud', 'interpnet']:
         batcher = BatcherB(args, input_dict)
-    elif model_type in ['strats', 'istrats'] and args.train_mode == "pretrain":
+    elif model_type in ['strats', 'istrats', 'triplet_mamba'] and args.train_mode == "pretrain":
         batcher = BatcherC_unsup(args, input_dict)
-    elif model_type in ['strats', 'istrats'] and args.train_mode != "pretrain":
+    elif model_type in ['strats', 'istrats', 'triplet_mamba'] and args.train_mode != "pretrain":
         batcher = BatcherC_sup(args, input_dict)
     else:
         raise ValueError(f"Unknown model type: {args.model_type}")

@@ -58,6 +58,10 @@ class EnvManager:
         
         self._set_args_attributes(global_config)
         self.resolve_mode()
+        if self.args.train_mode == "pretrain":
+            protocol = model_params.get("pretrain_windows", {}).get(self.args.cohort)
+            if protocol:
+                self._set_args_attributes(protocol)
 
     def _check_param_list(self, param_dict, str_params):
         for sp in str_params:
@@ -127,7 +131,7 @@ class EnvManager:
 
     def resolve_mode(self):
         # determine training mode and load checkpoint if provided.
-        pretrainable_models = ("strats", "ehrmamba_lab", "ehrmamba_paper")
+        pretrainable_models = ("strats", "ehrmamba_lab", "ehrmamba_paper", "triplet_mamba")
         if self.args.model_type in pretrainable_models and self.args.load_ckpt_path is not None:
             self.args.pt_var_path = Path(self.args.load_ckpt_path) / 'pt_saved_variables.pkl'
             self.args.pt_dict_path = Path(self.args.load_ckpt_path) / 'checkpoint_best.bin'

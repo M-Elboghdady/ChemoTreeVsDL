@@ -15,6 +15,17 @@ global:
   window_forecast: 10080
   window_pred: 1440
 
+pretrain_windows:
+  mimic_all:
+    window_forecast: 10080
+    window_pred: 1440
+    min_history: 720
+
+  mimic_icu_all:
+    window_forecast: 240
+    window_pred: 60
+    min_history: 30
+
 tcn:
   grid_search:
     variant: ["VMD"]
@@ -91,6 +102,96 @@ strats:
     dropout: [0.2]
     lr: [5e-4]
     pos_class_weight: [0, 1]
+  mimic_all:
+    max_obs: 1000
+    hid_dim: 128
+    num_layers: 2
+    num_heads: 8
+    attention_dropout: 0.2
+    dropout: 0.2
+    lr: 0.0005
+    pos_class_weight: 0
+
+  mimic_icu_all:
+    max_obs: 1000
+    hid_dim: 128
+    num_layers: 2
+    num_heads: 8
+    attention_dropout: 0.2
+    dropout: 0.2
+    lr: 0.0005
+    pos_class_weight: 0
+
+  mimic_cohort_cancer_sepsis_icu24h:
+    max_obs: 1000
+    hid_dim: 128
+    num_layers: 2
+    num_heads: 8
+    attention_dropout: 0.2
+    dropout: 0.2
+    lr: 0.0005
+    pos_class_weight: 0
+
+triplet_mamba:
+  grid_search:
+    max_obs: [1000]
+    hid_dim: [8]
+    num_blocks: [2]
+    num_layers: [2]
+    dropout: [0.1]
+    d_state: [16]
+    d_conv: [4]
+    expand: [2]
+    lr: [5e-4]
+    pos_class_weight: [1]
+
+  mimic_all:
+    max_obs: 1000
+    hid_dim: 8
+    num_blocks: 2
+    num_layers: 2
+    dropout: 0.1
+    d_state: 16
+    d_conv: 4
+    expand: 2
+    lr: 0.0005
+    pos_class_weight: 1
+
+  mimic_icu_all:
+    max_obs: 1000
+    hid_dim: 8
+    num_blocks: 2
+    num_layers: 2
+    dropout: 0.1
+    d_state: 16
+    d_conv: 4
+    expand: 2
+    lr: 0.0005
+    pos_class_weight: 1
+
+  mimic_cohort_NF_30_days:
+    max_obs: 1000
+    hid_dim: 8
+    num_blocks: 2
+    num_layers: 2
+    dropout: 0.1
+    d_state: 16
+    d_conv: 4
+    expand: 2
+    lr: 0.0005
+    pos_class_weight: 1
+
+  mimic_cohort_cancer_sepsis_icu24h:
+    max_obs: 1000
+    hid_dim: 8
+    num_blocks: 2
+    num_layers: 2
+    dropout: 0.1
+    d_state: 16
+    d_conv: 4
+    expand: 2
+    lr: 0.0005
+    pos_class_weight: 1
 
 mlp:
   grid_search:
@@ -105,13 +206,13 @@ mlp:
 mamba:
   grid_search:
     variant: ["VMD"]
-    hid_dim: [64, 128, 192]
-    num_layers: [1, 2, 3, 4]
-    dropout: [0.1, 0.2, 0.3]
-    d_state: [8,16]
-    d_conv: [2,4]
+    hid_dim: [ 128, 192]
+    num_layers: [1, 2, 4]
+    dropout: [0.1, 0.2]
+    d_state: [16]
+    d_conv: [4]
     expand: [2]
-    lr: [8e-4,5e-4, 1e-4]
+    lr: [8e-4,5e-4]
     agg: ["mean"]
     impute: ["fill"]
     pos_class_weight: [1]
@@ -171,7 +272,7 @@ ehrmamba_lab:
  #   value_encoding: ["bins5"]
   mimic_cohort_NF_30_days:
     hid_dim: 64
-    num_layers: 8
+    num_layers: 4
     dropout: 0.2
     d_state: 16
     d_conv: 4
@@ -195,7 +296,7 @@ ehrmamba_lab:
   mimic_all:
     max_obs: 1000 # for the strats matched pretraining 
     hid_dim: 64
-    num_layers: 8
+    num_layers: 4
     dropout: 0.2
     d_state: 16
     d_conv: 4
@@ -205,6 +306,18 @@ ehrmamba_lab:
     pos_class_weight: 1
     value_encoding: continuous
 #    value_encoding: bins5
+  mimic_icu_all:
+    max_obs: 1000
+    hid_dim: 64
+    num_layers: 4
+    dropout: 0.2
+    d_state: 16
+    d_conv: 4
+    expand: 2
+    lr: 5e-4
+    max_seq_len: 512
+    pos_class_weight: 1
+    value_encoding: continuous
 
 ehrmamba_paper:
   grid_search:

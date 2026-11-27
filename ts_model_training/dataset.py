@@ -152,9 +152,9 @@ class TimeSeriesDataset:
             self.preproc = PreprocessorEHRMambaPaper(self)
         elif model_type in ['grud', 'interpnet']:
             self.preproc = PreprocessorB(self)
-        elif model_type in ['strats', 'istrats'] and self.args.train_mode == "pretrain":
+        elif model_type in ['strats', 'istrats', 'triplet_mamba'] and self.args.train_mode == "pretrain":
             self.preproc = PreprocessorC_unsup(self)
-        elif model_type in ['strats', 'istrats'] and self.args.train_mode != "pretrain":
+        elif model_type in ['strats', 'istrats', 'triplet_mamba'] and self.args.train_mode != "pretrain":
             self.preproc = PreprocessorC_sup(self)
         else:
             raise ValueError(f"Unknown model type: {model_type}")
